@@ -29,7 +29,7 @@ button{font-size:18px;padding:12px 26px;border:0;border-radius:12px;background:#
 const $=id=>document.getElementById(id),D=Math.PI/180;
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x050816);scene.fog=new THREE.Fog(0x050816,6,18);
 const cam=new THREE.PerspectiveCamera(70,1,.05,50);scene.add(cam);
-const R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));document.body.appendChild(R.domElement);
+const R=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});R.setPixelRatio(1);document.body.appendChild(R.domElement);
 let vr=false,state='menu',score=0,time=60;
 function resize(){R.setSize(innerWidth,innerHeight);cam.aspect=(vr?innerWidth/2:innerWidth)/innerHeight;cam.updateProjectionMatrix()}
 addEventListener('resize',resize);resize();
@@ -54,14 +54,14 @@ for(let i=0;i<21;i++){const tip=i>0&&i%4==0,s=new THREE.Mesh(new THREE.SphereGeo
 const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(CONN.length*6),3));
 const ln=new THREE.LineSegments(geo,new THREE.LineBasicMaterial({color:0x35ffd0,fog:false}));ln.frustumCulled=false;g.add(ln);g.visible=false;cam.add(g);return{g,pts,geo,seen:false}});
 const tmp=new THREE.Vector3();
+const PV=Array.from({length:12},()=>new THREE.Vector3());
 function onHands(res){const L=res.multiHandLandmarks||[],th=Math.tan(35*D);
-hands.forEach((h,k)=>{const lm=L[k];h.g.visible=!!lm;if(!lm){h.seen=false;return}
+hands.forEach((h,k)=>{const lm=L[k];if(!lm){h.on=false;h.g.visible=false;h.seen=false;return}
+if(!h.tgt)h.tgt=Array.from({length:21},()=>new THREE.Vector3());
 const s=Math.hypot(lm[0].x-lm[9].x,lm[0].y-lm[9].y),d=Math.min(3.5,Math.max(.9,.32/s));
-lm.forEach((p,i)=>{const di=Math.max(.5,d+p.z*2);
-tmp.set((p.x-.5)*2*di*th*cam.aspect,(.5-p.y)*2*di*th,-di);
-if(h.seen)h.pts[i].position.lerp(tmp,.6);else h.pts[i].position.copy(tmp)});
-const a=h.geo.attributes.position.array;CONN.forEach(([i,j],n)=>{h.pts[i].position.toArray(a,n*6);h.pts[j].position.toArray(a,n*6+3)});
-h.geo.attributes.position.needsUpdate=true;h.seen=true})}
+lm.forEach((p,i)=>{const di=Math.max(.5,d+p.z*2);h.tgt[i].set((p.x-.5)*2*di*th*cam.aspect,(.5-p.y)*2*di*th,-di);if(!h.seen)h.pts[i].position.copy(h.tgt[i])});
+h.on=true;h.g.visible=true;h.seen=true})}
+function smoothHands(k){hands.forEach(h=>{if(!h.on)return;const a=h.geo.attributes.position.array;h.pts.forEach((p,i)=>p.position.lerp(h.tgt[i],k));CONN.forEach(([i,j],n)=>{h.pts[i].position.toArray(a,n*6);h.pts[j].position.toArray(a,n*6+3)});h.geo.attributes.position.needsUpdate=true})}
 
 // gyro
 const euler=new THREE.Euler(),q0=new THREE.Quaternion(),q1=new THREE.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5)),zee=new THREE.Vector3(0,0,1);
@@ -76,10 +76,10 @@ let AC;function beep(f){try{AC=AC||new AudioContext();const o=AC.createOscillato
 
 // kamera + MediaPipe
 async function startCam(){const v=$('cam');
-v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:480,height:360},audio:false});await v.play();
+v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:320,height:240},audio:false});await v.play();
 const hs=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/'+f});
-hs.setOptions({maxNumHands:2,modelComplexity:0,minDetectionConfidence:.6,minTrackingConfidence:.5});hs.onResults(onHands);await hs.initialize();
-let busy=false;(async function loop(){if(!busy&&v.readyState>=2){busy=true;try{await hs.send({image:v})}catch(e){}busy=false}requestAnimationFrame(loop)})()}
+hs.setOptions({maxNumHands:1,modelComplexity:0,minDetectionConfidence:.6,minTrackingConfidence:.5});hs.onResults(onHands);await hs.initialize();
+let busy=false,t0=0;(function loop(now){if(!busy&&v.readyState>=2&&now-t0>45){t0=now;busy=true;hs.send({image:v}).catch(()=>{}).finally(()=>busy=false)}requestAnimationFrame(loop)})(0)}
 let camOn=false;
 $('go').onclick=async()=>{const st=$('st');
 try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}
@@ -89,19 +89,19 @@ st.textContent='';a0=null;score=0;time=60;orbs.forEach(place);$('menu').style.di
 $('vrb').onclick=()=>{vr=!vr;resize();if(vr){try{document.documentElement.requestFullscreen();screen.orientation.lock('landscape')}catch(e){}}};
 
 // loop
-let last=performance.now();
+let last=performance.now(),ls=-1,lt=-1;
 function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1e3);last=now;
 if(gy){const o=(screen.orientation?screen.orientation.angle:window.orientation||0)*D;
 euler.set(ort.b*D,ort.a*D,-ort.g*D,'YXZ');cam.quaternion.setFromEuler(euler).multiply(q1).multiply(q0.setFromAxisAngle(zee,-o))}
 else{euler.set(pitch,yaw,0,'YXZ');cam.quaternion.setFromEuler(euler)}
 cam.position.set(0,0,0);cam.updateMatrixWorld(true);
-const P=[];if(state=='play')hands.forEach(h=>{if(h.g.visible)[4,8,12,16,20,9].forEach(i=>P.push(h.pts[i].getWorldPosition(new THREE.Vector3())))});
+smoothHands(1-Math.exp(-dt*18));let np=0;if(state=='play')hands.forEach(h=>{if(h.on)[4,8,12,16,20,9].forEach(i=>{h.pts[i].getWorldPosition(PV[np++])})});
 orbs.forEach(m=>{const u=m.u;
 if(u.pop>=0){u.pop+=dt;m.scale.setScalar(u.s*(1+u.pop*8));if(u.pop>=.2)place(m);return}
 m.position.y=u.base+Math.sin(now/600+u.ph)*.08;
-if(P.some(p=>p.distanceTo(m.position)<.3*u.s+.05)){u.pop=0;score+=u.gold?5:1;beep(u.gold?880:520)}});
+if(PV.some((p,q)=>q<np&&p.distanceTo(m.position)<.3*u.s+.05)){u.pop=0;score+=u.gold?5:1;beep(u.gold?880:520)}});
 if(state=='play'){time-=dt;if(time<=0){state='end';time=0;$('menu').style.display='flex';$('menu').querySelector('h1').textContent='Skor akhir: '+score;$('go').textContent='Main lagi'}}
-$('sc').textContent='Skor '+score;$('tm').textContent=Math.ceil(time);
+if(score!==ls){ls=score;$('sc').textContent='Skor '+score}const ct=Math.ceil(time);if(ct!==lt){lt=ct;$('tm').textContent=ct}
 if(!vr){R.setScissorTest(false);R.setViewport(0,0,innerWidth,innerHeight);R.render(scene,cam);return}
 const w=innerWidth,h=innerHeight;R.setScissorTest(true);
 [-1,1].forEach((s,i)=>{const x=i*w/2;R.setViewport(x,0,w/2,h);R.setScissor(x,0,w/2,h);cam.position.set(0,0,0);cam.translateX(s*.032);cam.updateMatrixWorld(true);R.render(scene,cam)});
