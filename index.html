@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Pecah Orb VR</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#050816;color:#fff;font-family:system-ui,sans-serif;touch-action:none}
+canvas{display:block}
+#hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;padding:10px 16px;font-weight:700;font-size:20px;pointer-events:none;text-shadow:0 0 6px #000}
+#cam{position:fixed;right:8px;bottom:8px;width:96px;height:72px;border-radius:8px;transform:scaleX(-1);opacity:.75;border:1px solid #35c8ff;object-fit:cover}
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(5,8,22,.93);text-align:center;padding:24px;line-height:1.45}
+h1{margin:0;font-size:30px}
+p{margin:0;max-width:340px;color:#b8c4e0}
+button{font-size:18px;padding:12px 26px;border:0;border-radius:12px;background:#35c8ff;color:#012;font-weight:700}
+#vrb{position:fixed;left:8px;bottom:8px;padding:8px 12px;font-size:14px;background:#ffffff33;color:#fff}
+#st{color:#ffd23f;min-height:20px}
+</style></head><body>
+<div id="hud"><span id="sc">Skor 0</span><span id="tm">60</span></div>
+<video id="cam" playsinline muted></video>
+<button id="vrb">Mode VR</button>
+<div id="menu">
+<h1>Pecah Orb VR</h1>
+<p>Putar badan sambil memegang HP (gyro). Angkat tangan di depan kamera depan, lalu sentuh orb dengan ujung jari. Orb emas bernilai 5.</p>
+<p id="st"></p>
+<button id="go">Mulai</button>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/hands.js" crossorigin="anonymous"></script>
+<script>
+const $=id=>document.getElementById(id),D=Math.PI/180;
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x050816);scene.fog=new THREE.Fog(0x050816,6,18);
+const cam=new THREE.PerspectiveCamera(70,1,.05,50);scene.add(cam);
+const R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));document.body.appendChild(R.domElement);
+let vr=false,state='menu',score=0,time=60;
+function resize(){R.setSize(innerWidth,innerHeight);cam.aspect=(vr?innerWidth/2:innerWidth)/innerHeight;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+
+// dunia
+{const p=[];for(let i=0;i<600;i++){const u=Math.random()*2-1,t=Math.random()*6.283,s=Math.sqrt(1-u*u),r=14;p.push(r*s*Math.cos(t),r*u,r*s*Math.sin(t))}
+const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+scene.add(new THREE.Points(g,new THREE.PointsMaterial({color:0x9fd8ff,size:.06,fog:false})))}
+const grid=new THREE.GridHelper(40,40,0x2255aa,0x112244);grid.position.y=-1.6;scene.add(grid);
+
+// orb
+const cols=[0xff4d6d,0x35c8ff,0x7dff6a,0xc77dff],G=new THREE.SphereGeometry(.22,16,12),G2=new THREE.SphereGeometry(.32,12,10),orbs=[];
+function place(m){const t=Math.random()*6.283,r=1.8+Math.random()*1.4,y=-.8+Math.random()*2.2,g=Math.random()<.12,c=g?0xffd23f:cols[Math.random()*4|0];
+m.position.set(r*Math.cos(t),y,r*Math.sin(t));m.material.color.setHex(c);m.children[0].material.color.setHex(c);
+m.u={gold:g,pop:-1,s:g?1.25:1,ph:Math.random()*6,base:y};m.scale.setScalar(m.u.s)}
+for(let i=0;i<9;i++){const m=new THREE.Mesh(G,new THREE.MeshBasicMaterial());m.add(new THREE.Mesh(G2,new THREE.MeshBasicMaterial({transparent:true,opacity:.25})));scene.add(m);place(m);orbs.push(m)}
+
+// tangan (menempel di kamera)
+const CONN=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const hands=[0,1].map(()=>{const g=new THREE.Group(),pts=[];
+for(let i=0;i<21;i++){const tip=i>0&&i%4==0,s=new THREE.Mesh(new THREE.SphereGeometry(tip?.024:.014,8,6),new THREE.MeshBasicMaterial({color:tip?0xffffff:0x35ffd0,fog:false}));g.add(s);pts.push(s)}
+const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(CONN.length*6),3));
+const ln=new THREE.LineSegments(geo,new THREE.LineBasicMaterial({color:0x35ffd0,fog:false}));ln.frustumCulled=false;g.add(ln);g.visible=false;cam.add(g);return{g,pts,geo,seen:false}});
+const tmp=new THREE.Vector3();
+function onHands(res){const L=res.multiHandLandmarks||[],th=Math.tan(35*D);
+hands.forEach((h,k)=>{const lm=L[k];h.g.visible=!!lm;if(!lm){h.seen=false;return}
+const s=Math.hypot(lm[0].x-lm[9].x,lm[0].y-lm[9].y),d=Math.min(3.5,Math.max(.9,.32/s));
+lm.forEach((p,i)=>{const di=Math.max(.5,d+p.z*2);
+tmp.set((.5-p.x)*2*di*th*cam.aspect,(.5-p.y)*2*di*th,-di);
+if(h.seen)h.pts[i].position.lerp(tmp,.6);else h.pts[i].position.copy(tmp)});
+const a=h.geo.attributes.position.array;CONN.forEach(([i,j],n)=>{h.pts[i].position.toArray(a,n*6);h.pts[j].position.toArray(a,n*6+3)});
+h.geo.attributes.position.needsUpdate=true;h.seen=true})}
+
+// gyro
+const euler=new THREE.Euler(),q0=new THREE.Quaternion(),q1=new THREE.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5)),zee=new THREE.Vector3(0,0,1);
+let gy=false,a0=null,ort={a:0,b:0,g:0},yaw=0,pitch=0,lx=0,ly=0,drag=false;
+addEventListener('deviceorientation',e=>{if(e.alpha==null)return;gy=true;if(a0===null)a0=e.alpha;ort={a:e.alpha-a0,b:e.beta,g:e.gamma}});
+R.domElement.addEventListener('pointerdown',e=>{drag=true;lx=e.clientX;ly=e.clientY});
+addEventListener('pointerup',()=>drag=false);
+addEventListener('pointermove',e=>{if(!drag||gy)return;yaw-=(e.clientX-lx)*.005;pitch=Math.max(-1.4,Math.min(1.4,pitch-(e.clientY-ly)*.005));lx=e.clientX;ly=e.clientY});
+
+// suara
+let AC;function beep(f){try{AC=AC||new AudioContext();const o=AC.createOscillator(),g=AC.createGain();o.frequency.value=f;g.gain.value=.08;o.connect(g);g.connect(AC.destination);o.start();g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+.15);o.stop(AC.currentTime+.15)}catch(e){}}
+
+// kamera + MediaPipe
+async function startCam(){const v=$('cam');
+v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:480,height:360},audio:false});await v.play();
+const hs=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/'+f});
+hs.setOptions({maxNumHands:2,modelComplexity:0,minDetectionConfidence:.6,minTrackingConfidence:.5});hs.onResults(onHands);await hs.initialize();
+let busy=false;(async function loop(){if(!busy&&v.readyState>=2){busy=true;try{await hs.send({image:v})}catch(e){}busy=false}requestAnimationFrame(loop)})()}
+let camOn=false;
+$('go').onclick=async()=>{const st=$('st');
+try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}
+if(!camOn){st.textContent='Menyalakan kamera dan pelacak tangan...';
+try{await startCam();camOn=true}catch(e){st.textContent='Gagal: '+(e.message||e)+'. Izinkan kamera dan buka lewat https atau localhost.';return}}
+st.textContent='';a0=null;score=0;time=60;orbs.forEach(place);$('menu').style.display='none';state='play'};
+$('vrb').onclick=()=>{vr=!vr;resize();if(vr){try{document.documentElement.requestFullscreen();screen.orientation.lock('landscape')}catch(e){}}};
+
+// loop
+let last=performance.now();
+function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1e3);last=now;
+if(gy){const o=(screen.orientation?screen.orientation.angle:window.orientation||0)*D;
+euler.set(ort.b*D,ort.a*D,-ort.g*D,'YXZ');cam.quaternion.setFromEuler(euler).multiply(q1).multiply(q0.setFromAxisAngle(zee,-o))}
+else{euler.set(pitch,yaw,0,'YXZ');cam.quaternion.setFromEuler(euler)}
+cam.position.set(0,0,0);cam.updateMatrixWorld(true);
+const P=[];if(state=='play')hands.forEach(h=>{if(h.g.visible)[4,8,12,16,20,9].forEach(i=>P.push(h.pts[i].getWorldPosition(new THREE.Vector3())))});
+orbs.forEach(m=>{const u=m.u;
+if(u.pop>=0){u.pop+=dt;m.scale.setScalar(u.s*(1+u.pop*8));if(u.pop>=.2)place(m);return}
+m.position.y=u.base+Math.sin(now/600+u.ph)*.08;
+if(P.some(p=>p.distanceTo(m.position)<.3*u.s+.05)){u.pop=0;score+=u.gold?5:1;beep(u.gold?880:520)}});
+if(state=='play'){time-=dt;if(time<=0){state='end';time=0;$('menu').style.display='flex';$('menu').querySelector('h1').textContent='Skor akhir: '+score;$('go').textContent='Main lagi'}}
+$('sc').textContent='Skor '+score;$('tm').textContent=Math.ceil(time);
+if(!vr){R.setScissorTest(false);R.setViewport(0,0,innerWidth,innerHeight);R.render(scene,cam);return}
+const w=innerWidth,h=innerHeight;R.setScissorTest(true);
+[-1,1].forEach((s,i)=>{const x=i*w/2;R.setViewport(x,0,w/2,h);R.setScissor(x,0,w/2,h);cam.position.set(0,0,0);cam.translateX(s*.032);cam.updateMatrixWorld(true);R.render(scene,cam)});
+cam.position.set(0,0,0)}
+requestAnimationFrame(loop);
+</script></body></html>
