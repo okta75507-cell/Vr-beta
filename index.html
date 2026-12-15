@@ -6,7 +6,7 @@
 html,body{margin:0;height:100%;overflow:hidden;background:#050816;color:#fff;font-family:system-ui,sans-serif;touch-action:none}
 canvas{display:block}
 #hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;padding:10px 16px;font-weight:700;font-size:20px;pointer-events:none;text-shadow:0 0 6px #000}
-#cam{position:fixed;right:8px;bottom:8px;width:96px;height:72px;border-radius:8px;transform:scaleX(-1);opacity:.75;border:1px solid #35c8ff;object-fit:cover}
+#cam{position:fixed;right:8px;bottom:8px;width:96px;height:72px;border-radius:8px;opacity:.75;border:1px solid #35c8ff;object-fit:cover}
 #menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(5,8,22,.93);text-align:center;padding:24px;line-height:1.45}
 h1{margin:0;font-size:30px}
 p{margin:0;max-width:340px;color:#b8c4e0}
@@ -58,7 +58,7 @@ function onHands(res){const L=res.multiHandLandmarks||[],th=Math.tan(35*D);
 hands.forEach((h,k)=>{const lm=L[k];h.g.visible=!!lm;if(!lm){h.seen=false;return}
 const s=Math.hypot(lm[0].x-lm[9].x,lm[0].y-lm[9].y),d=Math.min(3.5,Math.max(.9,.32/s));
 lm.forEach((p,i)=>{const di=Math.max(.5,d+p.z*2);
-tmp.set((.5-p.x)*2*di*th*cam.aspect,(.5-p.y)*2*di*th,-di);
+tmp.set((p.x-.5)*2*di*th*cam.aspect,(.5-p.y)*2*di*th,-di);
 if(h.seen)h.pts[i].position.lerp(tmp,.6);else h.pts[i].position.copy(tmp)});
 const a=h.geo.attributes.position.array;CONN.forEach(([i,j],n)=>{h.pts[i].position.toArray(a,n*6);h.pts[j].position.toArray(a,n*6+3)});
 h.geo.attributes.position.needsUpdate=true;h.seen=true})}
@@ -76,7 +76,7 @@ let AC;function beep(f){try{AC=AC||new AudioContext();const o=AC.createOscillato
 
 // kamera + MediaPipe
 async function startCam(){const v=$('cam');
-v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:480,height:360},audio:false});await v.play();
+v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:480,height:360},audio:false});await v.play();
 const hs=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/'+f});
 hs.setOptions({maxNumHands:2,modelComplexity:0,minDetectionConfidence:.6,minTrackingConfidence:.5});hs.onResults(onHands);await hs.initialize();
 let busy=false;(async function loop(){if(!busy&&v.readyState>=2){busy=true;try{await hs.send({image:v})}catch(e){}busy=false}requestAnimationFrame(loop)})()}
